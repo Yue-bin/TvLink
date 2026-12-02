@@ -8,7 +8,7 @@ TvLink 是一个 Tavily API Key 池服务，向客户端提供统一的 REST 与
 
 - 为多个 Tavily API Key 按可用额度分配请求；遇到限流时自动切换并冷却 Key。
 - 代理 Tavily REST 接口：`/search`、`/extract`、`/crawl`、`/map` 和 `/research`。
-- 在 `/mcp` 提供经过认证的 Streamable HTTP MCP 服务。
+- 在 `/mcp` 提供经过认证的 Streamable HTTP MCP 服务；本地工具 `get_usage` 直接返回用量快照。
 - 根路径 `/` 提供静态交互式用量监控页，可查看全部 Key 或按组筛选。
 
 ## 配置
@@ -32,6 +32,60 @@ TvLink 是一个 Tavily API Key 池服务，向客户端提供统一的 REST 与
 `usage_refresh_interval` 是每把 Key 两次 `/usage` 刷新的周期。刷新按「组为槽」错峰：周期按组数均分，一个组在自己的槽内刷新全部成员，组间错开，槽边界与槽内都带随机抖动；未启用分组时按 Key 配置顺序均匀铺开。启动时先做一次全量刷新（唯一一次连发），并作为各 Key 节流的起点。
 
 Tavily 对 `/usage` 有独立限流（10 次/10 分钟，按 Key），因此所有刷新入口——定时槽、分组重建后的补刷、Research 结算——共用同一份每 Key 节流：成功后等一个周期，失败等 2 分钟，429 按 `Retry-After`（缺省 300 秒）退避并沿用旧快照。监控页顶部状态条显示最近一批刷新的结果，以及近周期请求总数、60 秒内最大连发和近 10 分钟 429 计数。
+
+### MCP 用量快照
+
+`/mcp` 除代理 Tavily 工具外，还提供本地工具 `get_usage`。它只读 TvLink 内存中的用量快照，不向 Tavily 发请求，因此可以安全地高频调用；调用方使用与 REST/MCP 相同的 `Authorization: Bearer <tvlink_api_key>`。
+
+返回内容与监控页同源，适合 agent 在不解析 HTML 的情况下自查额度：
+
+```json
+{
+  "generated_at": "2026-12-02T15:00:00+08:00",
+  "grouping_enabled": true,
+  "active_group": 2,
+  "totals": {
+    "limit": 15000, "real_usage": 3210, "estimated_usage": 12.5,
+    "remaining": 11777.5, "ready_keys": 12, "total_keys": 15,
+    "keys_without_usage": 0
+  },
+  "groups": [
+    {
+      "index": 2, "active": true, "spent": false, "deferred": false,
+      "key_count": 5, "ready_keys": 4, "keys_without_usage": 0,
+      "limit": 5000, "real_usage": 1200, "estimated_usage": 12.5,
+      "remaining": 3787.5, "round_usage": 600, "round_limit": 1000
+    }
+  ],
+  "keys": [
+    {
+      "name": "primary-01", "group": 2, "usage_available": true,
+      "limit": 1000, "real_usage": 232,
+      "real_usage_at": "2026-12-02T14:59:10+08:00",
+      "estimated_usage": 2.5, "remaining": 765.5,
+      "weight": 0.42, "state": "ready", "retry_at": null,
+      "research_reserved": 0, "research_blocked": false
+    }
+  ],
+  "refresh": {
+    "at": "2026-12-02T14:59:12+08:00",
+    "size": 15, "failures": 0, "error": null,
+    "rebuild_at": "2026-12-02T09:00:00+08:00",
+    "pending": false, "requests": 15, "max_burst": 3,
+    "rate_limited": 0
+  }
+}
+```
+
+字段语义：
+
+- `usage_available` 为 `false` 时，`limit`、`real_usage`、`estimated_usage`、`remaining`、`real_usage_at` 均为 `null`；`state=pending` 表示尚未拿到成功的 `/usage` 快照。
+- `totals` 与组汇总只统计有快照的 Key；`keys_without_usage` 是未计入的 Key 数量。
+- `estimated_usage` 是在途请求预扣的 credits，不是预测；`remaining = max(0, limit - real_usage - estimated_usage)`。
+- `research_reserved` 是 Research 请求的持久预留；`research_blocked` 表示该 Key 的剩余额度尚未恢复到触发 Research 暂停的阈值，Research 路由会暂时避开它。
+- `weight` 是当前选路权重，`0` 表示不在活动组或当前不可选；`group` 为 1-based，`0` 表示未入组；`active_group` 在未启用分组或没有组时为 `null`。
+- 启用分组时只有活动组承担请求；`refresh.pending` 表示本轮已无可用组、下次请求会重建分组，不是“刷新进行中”。
+- 时间字段为 RFC3339；零值时间为 `null`。
 
 ## 部署
 

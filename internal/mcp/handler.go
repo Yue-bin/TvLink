@@ -24,11 +24,18 @@ type Handler struct {
 	clientKey string
 	version   string
 	proxy     http.Handler
+	usage     usageSource
 }
 
 // New creates an MCP handler backed by a Tavily REST proxy.
 func New(clientKey, version string, proxy http.Handler) *Handler {
-	return &Handler{clientKey: clientKey, version: version, proxy: proxy}
+	return NewWithUsage(clientKey, version, proxy, nil)
+}
+
+// NewWithUsage creates an MCP handler that can also expose TvLink's cached
+// usage snapshot through the local get_usage tool.
+func NewWithUsage(clientKey, version string, proxy http.Handler, usage usageSource) *Handler {
+	return &Handler{clientKey: clientKey, version: version, proxy: proxy, usage: usage}
 }
 
 // ServeHTTP serves MCP JSON-RPC requests.
@@ -72,6 +79,10 @@ func (h *Handler) callTool(w http.ResponseWriter, r *http.Request, payload reque
 	}
 	if err := json.Unmarshal(payload.Params, &params); err != nil {
 		h.writeError(w, payload.ID, -32602, "invalid tool parameters")
+		return
+	}
+	if params.Name == "get_usage" {
+		h.writeUsage(w, payload.ID)
 		return
 	}
 	path, ok := map[string]string{
@@ -288,5 +299,5 @@ func tools() []map[string]any {
 	if err := json.Unmarshal(officialToolsJSON, &document); err != nil {
 		panic("embedded Tavily tool schema is invalid: " + err.Error())
 	}
-	return document.Result.Tools
+	return append(document.Result.Tools, localTools()...)
 }

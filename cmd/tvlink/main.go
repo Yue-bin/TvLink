@@ -77,7 +77,7 @@ func main() {
 	rest := proxy.NewWithCoordinator(settings.TvLinkAPIKey, "https://api.tavily.com", &http.Client{Transport: http.DefaultTransport}, keyPool, selector, usageClient, int64(settings.RequestBodyLimit), settings.ResearchMappingTTL)
 	mux := http.NewServeMux()
 	mux.Handle("/", monitor.New(keyPool))
-	mux.Handle("/mcp", mcp.New(settings.TvLinkAPIKey, version, rest))
+	mux.Handle("/mcp", mcp.NewWithUsage(settings.TvLinkAPIKey, version, rest, keyPool.MonitorSnapshot))
 	mux.Handle("/search", rest)
 	mux.Handle("/extract", rest)
 	mux.Handle("/crawl", rest)
