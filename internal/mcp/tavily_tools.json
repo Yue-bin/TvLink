@@ -14,25 +14,31 @@
                             "type": "string"
                         },
                         "max_results": {
-                            "default": 5,
+                            "default": 10,
                             "description": "The maximum number of search results to return",
+                            "maximum": 20,
+                            "minimum": 0,
                             "type": "integer"
                         },
                         "search_depth": {
                             "default": "basic",
-                            "description": "The depth of the search. 'basic' for generic results, 'advanced' for more thorough search, 'fast' for optimized low latency with high relevance, 'ultra-fast' for prioritizing latency above all else",
+                            "description": "Controls the latency vs. relevance tradeoff and how results[].content is generated. 'advanced': highest relevance with increased latency; returns multiple semantically relevant snippets per URL. 'basic': balanced for relevance and latency. 'fast': prioritizes lower latency. 'ultra-fast': minimizes latency and returns one NLP summary per URL. Cost: basic, fast and ultra-fast use 1 API credit; advanced uses 2 API credits.",
                             "enum": [
-                                "basic",
                                 "advanced",
+                                "basic",
                                 "fast",
                                 "ultra-fast"
                             ],
                             "type": "string"
                         },
                         "topic": {
-                            "const": "general",
                             "default": "general",
-                            "description": "The category of the search. This will determine which of our agents will be used for the search",
+                            "description": "The category of the search. 'news' is useful for retrieving real-time updates, particularly about politics, sports, and major current events covered by mainstream media sources. 'general' is for broader, more general-purpose searches. country is available only when topic is 'general'.",
+                            "enum": [
+                                "general",
+                                "news",
+                                "finance"
+                            ],
                             "type": "string"
                         },
                         "time_range": {
@@ -42,7 +48,11 @@
                                         "day",
                                         "week",
                                         "month",
-                                        "year"
+                                        "year",
+                                        "d",
+                                        "w",
+                                        "m",
+                                        "y"
                                     ],
                                     "type": "string"
                                 },
@@ -51,26 +61,79 @@
                                 }
                             ],
                             "default": null,
-                            "description": "The time range back from the current date to include in the search results"
+                            "description": "The time range back from the current date to filter results by publish date. Continuously updated pages such as weather forecasts and prices keep old publish dates and get filtered out; for those, leave time_range unset and use max_age_hours. By default, results with no detectable published date are not removed; set filter_by_published_date to true to remove them."
+                        },
+                        "start_date": {
+                            "default": null,
+                            "description": "Return all results after the specified start date (YYYY-MM-DD), based on publish date. By default, results with no detectable published date are not removed; set filter_by_published_date to true to remove them.",
+                            "type": "string"
+                        },
+                        "end_date": {
+                            "default": null,
+                            "description": "Return all results before the specified end date (YYYY-MM-DD), based on publish date. By default, results with no detectable published date are not removed; set filter_by_published_date to true to remove them.",
+                            "type": "string"
+                        },
+                        "include_published_date": {
+                            "default": false,
+                            "description": "Include a published_date field in each result. The date is Tavily's best estimate of when the source was published or last updated, so it can be later than the original publish date. Results with no detectable date return null. Automatically enabled when topic is 'news'. This feature is currently in beta.",
+                            "type": "boolean"
+                        },
+                        "filter_by_published_date": {
+                            "default": false,
+                            "description": "Remove results whose published date falls outside the time_range, start_date, or end_date window. Results with no detectable published date are also removed. Setting this to true also enables include_published_date. If you want date-window filtering but do not want to lose sources without a detectable date, leave this false and set include_published_date: true together with a date range instead.",
+                            "type": "boolean"
+                        },
+                        "max_age_hours": {
+                            "description": "The maximum age in hours of Tavily's cached copy of each result. Unset (default): Tavily serves cached copies and fetches pages live as needed. 1-720 (30 days): only return a cached copy fetched within that many hours. 0: always fetch the page live. -1: never fetch live. Lower values do not cost more credits, but fetching live adds latency. Results whose cached copy is too old and cannot be fetched live are left out, so you may get fewer than max_results. On non-paying plans, live fetching is best-effort; under heavy load, requests that set max_age_hours may be refused with 434 Flex tier capacity exceeded.",
+                            "maximum": 720,
+                            "minimum": -1,
+                            "type": "integer"
+                        },
+                        "include_answer": {
+                            "default": false,
+                            "description": "Include an LLM-generated answer to the provided query. 'basic' or true returns a quick answer; 'advanced' returns a more detailed answer.",
+                            "oneOf": [
+                                {
+                                    "type": "boolean"
+                                },
+                                {
+                                    "enum": [
+                                        "basic",
+                                        "advanced"
+                                    ],
+                                    "type": "string"
+                                }
+                            ]
                         },
                         "include_images": {
                             "default": false,
-                            "description": "Include a list of query-related images in the response",
+                            "description": "Include images in the response. Returns a top-level images list of query-related images and an images array inside each result with images extracted from that source.",
                             "type": "boolean"
                         },
                         "include_image_descriptions": {
                             "default": false,
-                            "description": "Include a list of query-related images and their descriptions in the response",
+                            "description": "When include_images is true, also add a descriptive text for each image.",
                             "type": "boolean"
                         },
                         "include_raw_content": {
                             "default": false,
-                            "description": "Include the cleaned and parsed HTML content of each search result",
-                            "type": "boolean"
+                            "description": "Include the cleaned and parsed HTML content of each search result. 'markdown' or true returns the content in markdown format; 'text' returns plain text and may increase latency.",
+                            "oneOf": [
+                                {
+                                    "type": "boolean"
+                                },
+                                {
+                                    "enum": [
+                                        "markdown",
+                                        "text"
+                                    ],
+                                    "type": "string"
+                                }
+                            ]
                         },
                         "include_domains": {
                             "default": [],
-                            "description": "A list of domains to specifically include in the search results, if the user asks to search on specific sites set this to the domain of the site",
+                            "description": "A list of domains to specifically include in the search results. Maximum 300 domains.",
                             "items": {
                                 "type": "string"
                             },
@@ -78,43 +141,67 @@
                         },
                         "exclude_domains": {
                             "default": [],
-                            "description": "List of domains to specifically exclude, if the user asks to exclude a domain set this to the domain of the site",
+                            "description": "A list of domains to specifically exclude from the search results. Maximum 150 domains.",
                             "items": {
                                 "type": "string"
                             },
                             "type": "array"
                         },
-                        "country": {
-                            "default": "",
-                            "description": "Boost search results from a specific country. Must be a full country name (e.g., 'United States', 'Japan', 'Germany'). ISO country codes (e.g., 'us', 'jp') are not supported. Available only if topic is general. See https://docs.tavily.com/documentation/api-reference/search for the full list of supported countries.",
+                        "include_domains_mode": {
+                            "default": "restrict",
+                            "description": "Controls how include_domains is applied. 'restrict' limits results to only the listed domains. 'prefer' also searches the rest of the web, so results outside include_domains can still surface. Defaults to 'restrict', so include_domains acts as a hard filter unless set to 'prefer'. Requires include_domains; setting it without include_domains returns a 400 error.",
+                            "enum": [
+                                "restrict",
+                                "prefer"
+                            ],
                             "type": "string"
+                        },
+                        "country": {
+                            "default": null,
+                            "description": "Boost search results from a specific country, prioritizing content from that country. Available only if topic is 'general'. Use the full lowercase country name from the official list (e.g. 'united states', 'japan', 'germany'); ISO codes such as 'us' or 'jp' are not supported. See https://docs.tavily.com/documentation/api-reference/endpoint/search for the full list.",
+                            "type": "string"
+                        },
+                        "language": {
+                            "default": null,
+                            "description": "Boost search results in a specific language. Accepts an ISO 639-1 code (e.g. 'en', 'fr', 'zh-cn') or an English language name (e.g. 'english', 'french'). By default this only boosts matching-language results in ranking; set filter_by_language to true to strictly filter out non-matching results. For best results, write the query in the same language.",
+                            "type": "string"
+                        },
+                        "filter_by_language": {
+                            "default": false,
+                            "description": "Strictly filter out search results that do not match the language parameter, instead of only boosting them in ranking. Requires language to be set; returns a 400 error otherwise.",
+                            "type": "boolean"
                         },
                         "include_favicon": {
                             "default": false,
-                            "description": "Whether to include the favicon URL for each result",
+                            "description": "Whether to include the favicon URL for each result.",
                             "type": "boolean"
                         },
-                        "start_date": {
-                            "default": "",
-                            "description": "Will return all results after the specified start date. Required to be written in the format YYYY-MM-DD.",
-                            "type": "string"
-                        },
-                        "end_date": {
-                            "default": "",
-                            "description": "Will return all results before the specified end date. Required to be written in the format YYYY-MM-DD",
-                            "type": "string"
-                        },
                         "exact_match": {
-                            "anyOf": [
-                                {
-                                    "type": "boolean"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "default": null,
-                            "description": "Only return results containing the exact phrase(s) in quotes in your query"
+                            "default": false,
+                            "description": "Ensure that only search results containing the exact quoted phrase(s) in the query are returned, bypassing synonyms or semantic variations. Wrap target phrases in quotes within the query (e.g. \"John Smith\" CEO Acme Corp). Punctuation is typically ignored inside quotes.",
+                            "type": "boolean"
+                        },
+                        "auto_parameters": {
+                            "default": false,
+                            "description": "When enabled, Tavily automatically configures search parameters based on the query's content and intent. You can still set other parameters manually, and your explicit values override the automatic ones. include_answer, include_raw_content, and max_results must always be set manually because they directly affect response size. search_depth may be automatically set to advanced when it is likely to improve results, which uses 2 API credits per request; set search_depth explicitly to basic to avoid the extra cost.",
+                            "type": "boolean"
+                        },
+                        "chunks_per_source": {
+                            "default": 3,
+                            "description": "Chunks are short content snippets (about 500 characters each for 'basic' and 'fast', 800 for 'advanced') pulled directly from the source. Use chunks_per_source to define the maximum number of relevant chunks returned per source and to control the content length. Available when search_depth is 'advanced', 'basic', or 'fast'.",
+                            "maximum": 3,
+                            "minimum": 1,
+                            "type": "integer"
+                        },
+                        "include_usage": {
+                            "default": false,
+                            "description": "Whether to include credit usage information in the response.",
+                            "type": "boolean"
+                        },
+                        "safe_search": {
+                            "default": false,
+                            "description": "Whether to filter out adult or unsafe content from results. Not supported for 'fast' or 'ultra-fast' search depths.",
+                            "type": "boolean"
                         }
                     },
                     "required": [
